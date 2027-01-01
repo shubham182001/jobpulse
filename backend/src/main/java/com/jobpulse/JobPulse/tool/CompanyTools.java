@@ -18,7 +18,7 @@ public class CompanyTools {
 
     private final CompanyRepo companyRepo;
 
-    @Tool(description = "Get the list of all active companies that JobPulse monitors. Returns company name, career URL, and API endpoint (if available). Use this first to know which companies to check.")
+    @Tool(name = "getActiveCompanies",description = "Get the list of all active companies that JobPulse monitors. Returns company name, career URL, and API endpoint (if available). Use this first to know which companies to check.")
     public List<Company> getActiveCompanies() {
         List<Company> companies = companyRepo.findAll().stream()
                 .filter(Company::getIsActive)

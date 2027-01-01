@@ -1,10 +1,16 @@
 package com.jobpulse.JobPulse.entities.repositories;
 
-import com.jobpulse.JobPulse.entities.JobMatch;
+import java.util.List;
+import java.util.UUID;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.UUID;
+import com.jobpulse.JobPulse.entities.JobMatch;
+import com.jobpulse.JobPulse.entities.User;
 
 public interface JobMatchRepo extends JpaRepository<JobMatch, UUID> {
 	
+    List<JobMatch> findByUser(User user);
+
+    List<JobMatch> findByUser_Id(UUID userId);
 }

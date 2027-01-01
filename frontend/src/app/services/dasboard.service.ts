@@ -8,7 +8,7 @@ export class DashboardService {
 
   private apiUrl = environment.apiUrl;
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient) { }
 
 
   getAllJobs(): Observable<any[]> {
@@ -16,12 +16,12 @@ export class DashboardService {
   }
 
   getMyJobs(userId: string): Observable<any[]> {
-    return this.http.post<any[]>(`${this.apiUrl}/matches/myjobs`, { userId });
+    return this.http.post<any[]>(`${this.apiUrl}/matches/myjobs`, { "userId": userId });
   }
 
 
-  runAgent(query: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/agent/run`, { query });
+  runAgent(query: string, userId: string): Observable<any> {
+    return this.http.post(`${this.apiUrl}/agent/run`, { query, userId });
   }
 
   // Preferences reset

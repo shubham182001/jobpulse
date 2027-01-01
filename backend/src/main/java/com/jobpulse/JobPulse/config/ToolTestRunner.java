@@ -14,8 +14,8 @@ public class ToolTestRunner implements CommandLineRunner {
     @Override
     public void run(String... args) {
     	System.out.println("===== AGENT TEST =====");
-    	String result = agent.run("find jobs for zoho");
-    	System.out.println(result);
+    	//String result = agent.run("find jobs.");
+    	//System.out.println(result);
     	System.out.println("===== END =====");
     }
 }

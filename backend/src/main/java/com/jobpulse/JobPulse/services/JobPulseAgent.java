@@ -1,5 +1,7 @@
 package com.jobpulse.JobPulse.services;
 
+import java.util.UUID;
+
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
@@ -8,53 +10,41 @@ import com.jobpulse.JobPulse.tool.JobExtractionTools;
 import com.jobpulse.JobPulse.tool.JobMatchingTools;
 import com.jobpulse.JobPulse.tool.JobScrapingTools;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class JobPulseAgent {
 
-	private final ChatClient.Builder chatClientBuilder;
-	private final JobScrapingTools scrapingTools;
-	private final JobExtractionTools extractionTools;
-	private final CompanyTools companyTools;
-	private final JobMatchingTools jobMatchingTools; 
+    private final ChatClient chatClient;
 
-	public String run(String userQuery) {
-		log.info("Agent run: {}", userQuery);
+    public JobPulseAgent(ChatClient.Builder chatClientBuilder, JobScrapingTools scrapingTools,
+            JobExtractionTools extractionTools, CompanyTools companyTools, JobMatchingTools jobMatchingTools) {
 
-		ChatClient client = chatClientBuilder.defaultSystem("""
-				        You are JobPulse, an autonomous job discovery agent.
+        this.chatClient = chatClientBuilder.defaultSystem("""
+        	    You are JobPulse, autonomous job agent for user {userId}.
 
-				        GOAL:
-				        Find jobs from companies in the database and report them.
-						 - Process ONLY Zoho.
-				        CONSTRAINTS:
-				        - LLM API rate limit: 8000 tokens per minute
-				        - Large content (over 5000 chars) is expensive and may hit rate limits
-				        - Each tool call costs tokens
-				        - You have limited time and resources
+        	    MANDATORY WORKFLOW:
+        	    1. Use CompanyTools to get active companies - especially zoho if user asks for zoho
+        	    2. Use JobScrapingTools to fetch jobs from api_endpoint (NEVER career_url)
+        	    3. Use JobExtractionTools to extract and save jobs to DB
+        	    4. FINAL STEP IS COMPULSORY: Call matchJobsToUser with userId="{userId}". 
+        	       You are NOT done until you call matchJobsToUser. This is required even if 0 jobs saved.
 
-				        USE AVAILABLE TOOLS:
+        	    If you skip step 4, your task is FAILED.
+        	    """)
+            .defaultTools(scrapingTools, extractionTools, jobMatchingTools, companyTools)
+            .build();
+    }
 
-				        YOUR TASK:
-				        - Decide which companies to check based on efficiency (or Better whose have api-endpoint)
-				        - You don't have to check all companies
-				        - Prioritize companies that are likely to give good results
-				          without exceeding rate limits
-				        - Reason about your strategy before acting
-				        - Report which companies you checked and which you skipped,
-				          along with your reasoning
+    public String run(UUID userId, String userQuery) {
+        log.info("Agent run for user {}: {}", userId, userQuery);
 
-				        Be autonomous. Think strategically. Be concise.
-				        After extracting jobs with extractJobs, call saveJob for
-						each job to persist it to the database.
-						Report how many jobs were saved vs already existed
-						After saving jobs, please to match jobs against users and save it in that DB.
-				        """).defaultTools(scrapingTools, extractionTools, companyTools, jobMatchingTools).build();
+        String content = chatClient.prompt()
+            .system(s -> s.param("userId", userId.toString())) // FIX 1: system param
+            .user(u -> u.text(userQuery).param("userId", userId.toString())) // FIX 2: also in user
+            .call().content();
 
-		return client.prompt().user(userQuery).call().content();
-	}
+        return content == null || content.isBlank() ? "Agent did not return a response. Try again" : content;
+    }
 }
