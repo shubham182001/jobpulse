@@ -18,9 +18,11 @@ export class AuthService {
     return this.http.post(`${this.apiUrl}/users/login`, { email, password });
   }
 
-  saveUser(user: any) {
-    localStorage.setItem('user', JSON.stringify(user));
-  }
+  saveUser(response: any) {
+  const payload = response?.data ?? response;         // unwrap { data: ... }
+  const normalized = payload?.user ? payload : { user: payload };
+  localStorage.setItem('user', JSON.stringify(normalized));
+}
 
   getUser() {
     const user = localStorage.getItem('user');

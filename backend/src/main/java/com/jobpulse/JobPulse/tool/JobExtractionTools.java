@@ -27,7 +27,7 @@ public class JobExtractionTools {
 	private final JobRepo jobRepo;
 	private final CompanyRepo companyRepo;
 
-	@Tool(description = "Extract job listings from career page text AND save them to the database. Returns list of extracted jobs.")
+	@Tool(name = "extractJobs",description = "Extract job listings from career page text AND save them to the database. Returns list of extracted jobs.")
 	public List<JobListing> extractJobs(@ToolParam(description = "Company name (e.g. 'Zoho')") String companyName,
 			@ToolParam(description = "Plain text content of the career page") String pageText) {
 

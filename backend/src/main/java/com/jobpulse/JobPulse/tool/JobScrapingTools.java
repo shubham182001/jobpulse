@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class JobScrapingTools {
 
-    @Tool(description = "Fetch content from a company career page or API URL. Works for both HTML pages and JSON APIs. Returns plain text or JSON content.")
+    @Tool(name = "fetchCareerPage",description = "Fetch content from a company career page or API URL. Works for both HTML pages and JSON APIs. Returns plain text or JSON content.")
     public String fetchCareerPage(
             @ToolParam(description = "Full URL of career page or API endpoint") String url) {
         try {

@@ -19,7 +19,7 @@
     <div *ngIf="activeTab === 'dashboard'" class="tab-content">
       <div class="tab-header">
         <h2>📋 All Jobs</h2>
-        <button (click)="loadAllJobs()" class="refresh-btn">↻ Refresh</button>
+        <button (click)="loadAllJobs()" class="refresh-btn" [disabled]="loadingJobs">↻ Refresh</button>
       </div>
 
       <div *ngIf="loadingJobs" class="loading">Loading jobs...</div>
@@ -27,13 +27,13 @@
         No jobs yet. Trigger the agent to discover jobs.
       </div>
 
-      <div class="jobs-grid">
+      <div class="jobs-grid" *ngIf="!loadingJobs">
         <div *ngFor="let job of allJobs" class="job-card">
           <h3>{{ job.title }}</h3>
           <p class="company">🏢 {{ job.company?.name }}</p>
           <p class="location">📍 {{ job.location }}</p>
           <p class="desc">{{ job.description }}</p>
-          <a [href]="job.url" target="_blank" class="job-link">View Job →</a>
+          <a [href]="job.url" target="_blank" rel="noopener" class="job-link">View Job →</a>
         </div>
       </div>
     </div>
@@ -42,7 +42,7 @@
     <div *ngIf="activeTab === 'myjobs'" class="tab-content">
       <div class="tab-header">
         <h2>⭐ My Matched Jobs</h2>
-        <button (click)="loadMyJobs()" class="refresh-btn">↻ Refresh</button>
+        <button (click)="loadMyJobs()" class="refresh-btn" [disabled]="loadingMyJobs">↻ Refresh</button>
       </div>
 
       <div *ngIf="loadingMyJobs" class="loading">Loading your matches...</div>
@@ -50,14 +50,14 @@
         No matched jobs yet. The agent will match jobs based on your preferences.
       </div>
 
-      <div class="jobs-grid">
+      <div class="jobs-grid" *ngIf="!loadingMyJobs">
         <div *ngFor="let match of myJobs" class="job-card matched">
           <div class="match-score">Score: {{ match.relevanceScore || 'N/A' }}</div>
           <h3>{{ match.job?.title }}</h3>
           <p class="company">🏢 {{ match.job?.company?.name }}</p>
           <p class="location">📍 {{ match.job?.location }}</p>
           <p class="reasoning">💡 {{ match.reasoning }}</p>
-          <a [href]="match.job?.url" target="_blank" class="job-link">View Job →</a>
+          <a [href]="match.job?.url" target="_blank" rel="noopener" class="job-link">View Job →</a>
         </div>
       </div>
     </div>
@@ -74,8 +74,9 @@
         <input
           [(ngModel)]="agentQuery"
           placeholder="e.g. find jobs for zoho"
-          [disabled]="agentRunning" />
-        <button (click)="triggerAgent()" [disabled]="agentRunning" class="btn-trigger">
+          [disabled]="agentRunning"
+          (keyup.enter)="triggerAgent()" />
+        <button (click)="triggerAgent()" [disabled]="agentRunning || !agentQuery.trim()" class="btn-trigger">
           <span *ngIf="!agentRunning">🚀 Run Agent</span>
           <span *ngIf="agentRunning" class="loader"></span>
         </button>

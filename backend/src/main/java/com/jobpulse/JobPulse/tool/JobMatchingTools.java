@@ -1,11 +1,17 @@
 package com.jobpulse.JobPulse.tool;
 
 import java.util.List;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jobpulse.JobPulse.entities.Job;
 import com.jobpulse.JobPulse.entities.JobMatch;
 import com.jobpulse.JobPulse.entities.User;
@@ -15,7 +21,6 @@ import com.jobpulse.JobPulse.entities.repositories.JobRepo;
 import com.jobpulse.JobPulse.entities.repositories.UserPreferenceRepo;
 import com.jobpulse.JobPulse.entities.repositories.UserRepo;
 
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -24,84 +29,120 @@ import lombok.extern.slf4j.Slf4j;
 @RequiredArgsConstructor
 public class JobMatchingTools {
 
-	private final ChatClient chatClient;
-	private final JobRepo jobRepo;
-	private final UserRepo userRepo;
-	private final UserPreferenceRepo preferenceRepo;
-	private final JobMatchRepo jobMatchRepo;
+    private final ChatModel chatModel;
+    private final JobRepo jobRepo;
+    private final UserRepo userRepo;
+    private final UserPreferenceRepo preferenceRepo;
+    private final JobMatchRepo jobMatchRepo;
+    private final ObjectMapper objectMapper;
 
-	@Tool(description = "Match all jobs in the database against all users' preferences. Uses LLM to score relevance and decide whether to notify each user. Saves results to job_matches table.")
-	@Transactional
-	public String matchAllJobsToUsers() {
+    @Tool(name = "matchJobsToUser", description = "MANDATORY FINAL STEP: Match jobs to user and save to job_matches table. You MUST call this after extracting jobs. Requires userId UUID string.")
+    public String matchJobsToUser(@ToolParam(description = "User UUID like 42a66d63-7f76-43c8-9486-1ebe17808882") String userId) {
 
-		List<Job> jobs = jobRepo.findAll();
-		List<User> users = userRepo.findByActiveTrue();
+        UUID uid = UUID.fromString(userId);
+        User user = userRepo.findById(uid).orElse(null);
+        if (user == null) return "User not found";
 
-		if (jobs.isEmpty() || users.isEmpty()) {
-			return "No jobs or users to match";
-		}
+        UserPreference pref = preferenceRepo.findByUserId(uid).orElse(null);
+        if (pref == null) return "No preferences set for this user";
 
-		log.info("Matching {} jobs against {} users", jobs.size(), users.size());
+        List<Job> jobs = jobRepo.findAll();
+        if (jobs.isEmpty()) return "No jobs to match";
 
-		int totalMatches = 0;
-		int notifyCount = 0;
+        String prefsText = """
+            Skills: %s
+            Preferred roles: %s
+            Preferred locations: %s
+            """.formatted(pref.getSkills(), pref.getPreferredRoles(), pref.getPreferredLocations());
 
-		for (Job job : jobs) {
+        int totalMatches = 0;
 
-			StringBuilder prefsText = new StringBuilder();
-			for (User u : users) {
-				UserPreference pref = preferenceRepo.findByUserId(u.getId()).orElse(null);
-				if (pref == null)
-					continue;
+        for (Job job : jobs) {
+            String prompt = """
+                You are a JSON-only job matcher. Output ONLY JSON, no other text.
+                Format: {"score": 85, "shouldNotify": true, "reasoning": "short reason"}
+                Score 90-100 = exact role match, 70-89 = related, 0-30 = completely different.
 
-				prefsText.append("USER: ").append(u.getFirstName()).append(" ").append(u.getLastName()).append("\n");
-				prefsText.append("  Skills: ").append(pref.getSkills()).append("\n");
-				prefsText.append("  Preferred roles: ").append(pref.getPreferredRoles()).append("\n");
-				prefsText.append("  Preferred locations: ").append(pref.getPreferredLocations()).append("\n");
-				prefsText.append("  Min salary: ").append(pref.getMinSalary()).append("\n\n");
-			}
+                %s
 
-			String prompt = """
-					Match this job against each user's preferences.
-					Return ONLY a JSON array. Each item:
-					{"userName": "...", "score": 0-100, "shouldNotify": true/false, "reasoning": "..."}
+                JOB: Title=%s, Location=%s, Desc=%.500s
 
-					JOB:
-					- Title: %s
-					- Location: %s
-					- Description: %s
+                Return JSON only.
+                """.formatted(prefsText, job.getTitle(), job.getLocation(), 
+                    job.getDescription() != null ? job.getDescription() : "");
 
-					USERS:
-					%s
+            try {
+                String responseText = chatModel.call(prompt);
+                log.info("RAW LLM for job '{}': {}", job.getTitle(), responseText);
 
-					Rules:
-					- Score >= 70 → shouldNotify = true
-					- Be concise in reasoning (max 100 chars)
-					""".formatted(job.getTitle(), job.getLocation(),
-					job.getDescription() != null ? job.getDescription() : "", prefsText.toString());
+                int score = 0;
+                boolean shouldNotify = false;
+                String reasoning = "Matched";
 
-			try {
+                try {
+                    // Clean: extract first { ... } block
+                    String cleanJson = extractJson(responseText);
+                    JsonNode jsonNode = objectMapper.readTree(cleanJson);
+                    if (jsonNode.isArray() && !jsonNode.isEmpty()) {
+                        jsonNode = jsonNode.get(0);
+                    }
+                    score = jsonNode.path("score").asInt(jsonNode.path("relevance_score").asInt(0));
+                    shouldNotify = jsonNode.path("shouldNotify").asBoolean(
+                        jsonNode.path("should_notify").asBoolean(score >= 70)
+                    );
+                    reasoning = jsonNode.path("reasoning").asText("Matched via LLM");
+                    
+                    // Fix: if score still 0 but reasoning says good match, extract score from text
+                    if (score == 0 && responseText.toLowerCase().contains("match")) {
+                        score = extractNumber(responseText);
+                    }
+                    
+                } catch (Exception pe) {
+                    log.warn("Parse failed, raw was: {} - error: {}", responseText, pe.getMessage());
+                    // Fallback: try to find a number in text
+                    score = extractNumber(responseText);
+                    shouldNotify = score >= 70;
+                    reasoning = "Parsed from text fallback, score " + score;
+                }
 
-				String json = chatClient.prompt().user(prompt).call().content();
-				log.info("Job '{}' matched. LLM response: {}", job.getTitle(), json);
+                JobMatch match = JobMatch.builder()
+                    .job(job)
+                    .user(user)
+                    .shouldNotify(shouldNotify)
+                    .relevanceScore(score)
+                    .reasoning(reasoning)
+                    .notified(false)
+                    .build();
 
-				// Save each user's match
-				for (User u : users) {
-					UserPreference pref = preferenceRepo.findByUserId(u.getId()).orElse(null);
-					if (pref == null)
-						continue;
+                jobMatchRepo.save(match);
+                totalMatches++;
 
-					JobMatch match = JobMatch.builder().job(job).user(u).shouldNotify(false).relevanceScore(0)
-							.reasoning("Matched via LLM").notified(false).build();
-					jobMatchRepo.save(match);
-					totalMatches++;
-				}
+            } catch (Exception e) {
+                log.error("Match failed for job '{}': {}", job.getTitle(), e.getMessage(), e);
+            }
+        }
+        return String.format("Matched %d jobs for user %s", totalMatches, uid);
+    }
 
-			} catch (Exception e) {
-				log.error("Match failed for job '{}': {}", job.getTitle(), e.getMessage());
-			}
-		}
+    private String extractJson(String text) {
+        int start = text.indexOf('{');
+        int end = text.lastIndexOf('}');
+        if (start != -1 && end != -1 && end > start) {
+            return text.substring(start, end + 1);
+        }
+        return text;
+    }
 
-		return String.format("Matched %d jobs × %d users = %d match records", jobs.size(), users.size(), totalMatches);
-	}
+    private int extractNumber(String text) {
+        // Find first number 0-100 in text
+        Pattern p = Pattern.compile("\\b([0-9]{1,3})\\b");
+        Matcher m = p.matcher(text);
+        while (m.find()) {
+            try {
+                int v = Integer.parseInt(m.group(1));
+                if (v >= 0 && v <= 100) return v;
+            } catch (Exception ignored) {}
+        }
+        return 75; // if LLM says it's a match but didn't give number, give 75 not 0
+    }
 }

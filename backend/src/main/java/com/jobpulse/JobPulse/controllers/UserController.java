@@ -18,7 +18,6 @@ import com.jobpulse.JobPulse.services.PasswordService;
 import com.jobpulse.JobPulse.services.UserService;
 
 import lombok.RequiredArgsConstructor;
-@CrossOrigin(origins = "http://localhost:4200")
 @RestController
 @RequestMapping("/api/users")
 @RequiredArgsConstructor
@@ -49,17 +48,18 @@ public class UserController {
 			User user = userRepo.findByEmail(email).orElseThrow(() -> new RuntimeException("User not found"));
 
 			if (password == null || !passwordService.matches(password, user.getPassword())) {
-				return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Invalid password"));
+				return ResponseEntity.status(401).body(Map.of("error", "Invalid password"));
 			}
 
 			Map<String, Object> response = new HashMap<>();
 			user.setPassword(null);
 			response.put("success", true);
+			response.put("message", "WelCome "+user.getFirstName());
 			response.put("user", user);
-			return ResponseEntity.status(HttpStatus.ACCEPTED).body(Map.of("data", response));
+			return ResponseEntity.status(200).body(Map.of("data", response));
 
 		} catch (Exception e) {
-			return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+			return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
 		}
 	}
 }
